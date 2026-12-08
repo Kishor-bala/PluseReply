@@ -1,0 +1,18 @@
+<resources>
+    <style name="Theme.PulseReply" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#10B981</item>
+        <item name="colorOnPrimary">#042217</item>
+        <item name="colorSecondary">#38BDF8</item>
+        <item name="android:colorBackground">#0B0F14</item>
+        <item name="colorSurface">#131922</item>
+        <item name="colorOnSurface">#F1F5F9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.PulseReply.Transparent" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
+</resources>

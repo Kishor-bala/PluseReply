@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">PulseReply</string>
+    <string name="listener_service_label">PulseReply Auto-Responder</string>
+    <string name="tile_label">PulseReply</string>
+</resources>
