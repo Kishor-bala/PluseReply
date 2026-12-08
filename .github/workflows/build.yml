@@ -3,13 +3,17 @@ name: Build Android APK
 on:
   push:
     branches: [ "main", "master" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
-    name: Assemble Debug & Release APK
+    name: Assemble Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -17,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -28,12 +32,38 @@ jobs:
           gradle-version: '8.10.2'
           validate-wrappers: false
 
+      - name: Derive version from tag if tagged
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            echo "tag_arg=-PappVersionName=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "apk_name=PulseReply-${GITHUB_REF_NAME}-debug.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_arg=" >> "$GITHUB_OUTPUT"
+            echo "apk_name=PulseReply-${GITHUB_REF_NAME}-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace ${{ steps.ver.outputs.tag_arg }}
+
+      - name: Prepare versioned APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${{ steps.ver.outputs.apk_name }}"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: PulseReply-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 7
+          name: PulseReply-${{ github.ref_name }}-debug-apk
+          path: dist/*.apk
+          retention-days: 14
+
+      - name: Publish GitHub Release on Version Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "dist/${{ steps.ver.outputs.apk_name }}" \
+            --title "PulseReply ${GITHUB_REF_NAME}" \
+            --generate-notes
