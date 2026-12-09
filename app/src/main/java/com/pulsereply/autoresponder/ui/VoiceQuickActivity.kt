@@ -28,6 +28,7 @@ class VoiceQuickActivity : AppCompatActivity() {
                     is VoiceCommandOutcome.OpenedApp -> "Opened ${outcome.appName}"
                     is VoiceCommandOutcome.ToggledResponder ->
                         if (outcome.enabled) "PulseReply Active" else "PulseReply Paused"
+                    is VoiceCommandOutcome.RanAutomation -> outcome.summary
                     is VoiceCommandOutcome.UpdatedQuickFallback -> "Updated reply"
                     is VoiceCommandOutcome.Unrecognized -> "Heard: ${outcome.transcript}"
                 }
