@@ -1,6 +1,7 @@
 package com.pulsereply.autoresponder.data
 
 import android.content.Context
+import com.pulsereply.autoresponder.automation.SavedFormProfile
 import com.pulsereply.autoresponder.model.AppSettings
 import com.pulsereply.autoresponder.model.AutoReplyRule
 import com.pulsereply.autoresponder.model.ChatScope
@@ -66,6 +67,9 @@ object AppRepository {
     private val _shortcutsFlow = MutableStateFlow<List<VoiceShortcut>>(emptyList())
     val shortcutsFlow: StateFlow<List<VoiceShortcut>> = _shortcutsFlow.asStateFlow()
 
+    private val _savedProfileFlow = MutableStateFlow(SavedFormProfile())
+    val savedProfileFlow: StateFlow<SavedFormProfile> = _savedProfileFlow.asStateFlow()
+
     // Tracks first-contact timestamp per "packageName:chatKey" for WELCOME rules
     private val seenContacts = ConcurrentHashMap<String, Long>()
 
@@ -97,6 +101,7 @@ object AppRepository {
             val rules = parseRules(root.optJSONArray("rules"))
             val logs = parseLogs(root.optJSONArray("logs"))
             val shortcuts = parseShortcuts(root.optJSONArray("shortcuts"))
+            val profile = parseProfile(root.optJSONObject("profile"))
             val seenObj = root.optJSONObject("seenContacts")
             if (seenObj != null) {
                 val keys = seenObj.keys()
@@ -105,6 +110,7 @@ object AppRepository {
                     seenContacts[k] = seenObj.optLong(k, 0L)
                 }
             }
+            _savedProfileFlow.value = profile
             applyState(settings, rules, logs, shortcuts)
         }.onFailure {
             applyState(AppSettings(), defaultRules(), emptyList(), defaultVoiceShortcuts())
@@ -244,6 +250,11 @@ object AppRepository {
         persistAsync()
     }
 
+    fun updateSavedProfile(profile: SavedFormProfile) {
+        _savedProfileFlow.value = profile
+        persistAsync()
+    }
+
     fun shouldTriggerWelcome(contactKey: String, resetHours: Int, nowMs: Long): Boolean {
         val lastSeen = seenContacts[contactKey] ?: return true
         val windowMs = resetHours.coerceAtLeast(1) * 3_600_000L
@@ -285,6 +296,8 @@ object AppRepository {
             put("logSkippedEvents", s.logSkippedEvents)
             put("gmailSmtpEnabled", s.gmailSmtpEnabled)
             put("gmailSkipAutomated", s.gmailSkipAutomated)
+            put("wakePhrase", s.wakePhrase)
+            put("wakeListeningEnabled", s.wakeListeningEnabled)
             put("ownDisplayNames", JSONArray(s.ownDisplayNames.toList()))
         }
 
@@ -347,11 +360,20 @@ object AppRepository {
             seenContacts.entries.take(500).forEach { (k, v) -> put(k, v) }
         }
 
+        val p = _savedProfileFlow.value
+        val profileObj = JSONObject().apply {
+            put("fullName", p.fullName)
+            put("email", p.email)
+            put("phone", p.phone)
+            put("city", p.city)
+        }
+
         return JSONObject().apply {
             put("settings", settingsObj)
             put("rules", rulesArr)
             put("logs", logsArr)
             put("shortcuts", shortcutsArr)
+            put("profile", profileObj)
             put("seenContacts", seenObj)
         }
     }
@@ -372,6 +394,8 @@ object AppRepository {
             logSkippedEvents = obj.optBoolean("logSkippedEvents", true),
             gmailSmtpEnabled = obj.optBoolean("gmailSmtpEnabled", true),
             gmailSkipAutomated = obj.optBoolean("gmailSkipAutomated", true),
+            wakePhrase = obj.optString("wakePhrase", "hey pulse"),
+            wakeListeningEnabled = obj.optBoolean("wakeListeningEnabled", false),
             ownDisplayNames = obj.optJSONArray("ownDisplayNames").toStringSet()
                 .ifEmpty { setOf("you", "me") }
         )
@@ -453,6 +477,16 @@ object AppRepository {
                 )
             }
         }
+    }
+
+    private fun parseProfile(obj: JSONObject?): SavedFormProfile {
+        if (obj == null) return SavedFormProfile()
+        return SavedFormProfile(
+            fullName = obj.optString("fullName", "Kishor"),
+            email = obj.optString("email", ""),
+            phone = obj.optString("phone", ""),
+            city = obj.optString("city", "")
+        )
     }
 
     private fun JSONArray?.toStringSet(): Set<String> {

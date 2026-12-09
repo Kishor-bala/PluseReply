@@ -23,6 +23,7 @@ import com.pulsereply.autoresponder.model.ReplyLogEntry
 import com.pulsereply.autoresponder.model.ReplyStatus
 import com.pulsereply.autoresponder.model.SupportedApp
 import com.pulsereply.autoresponder.service.AutoReplyListenerService
+import com.pulsereply.autoresponder.service.PulseAccessibilityService
 
 class DashboardPage(
     context: Context,
@@ -228,6 +229,16 @@ class DashboardPage(
             actionLabel = if (hasListener) "Ready" else "Grant"
         ) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        val hasAccessibility = PulseAccessibilityService.isAccessibilityEnabled(context)
+        addCheckRow(
+            title = "UI Accessibility Service",
+            subtitle = "Enables AI Lab touch, typing, scroll & UI inspection",
+            granted = hasAccessibility,
+            actionLabel = if (hasAccessibility) "Ready" else "Enable"
+        ) {
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         if (hasListener && !isBound) {

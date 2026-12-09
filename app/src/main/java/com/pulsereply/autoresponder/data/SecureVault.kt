@@ -24,6 +24,7 @@ object SecureVault {
     private const val PREFS_NAME = "pulsereply_secure_vault"
     private const val KEY_EMAIL = "gmail_email"
     private const val KEY_PASS_ENC = "gmail_pass_enc"
+    private const val KEY_GEMINI_ENC = "gemini_api_key_enc"
     private const val KEY_ALIAS = "PulseReplyVaultKey"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -60,6 +61,25 @@ object SecureVault {
             .remove(KEY_EMAIL)
             .remove(KEY_PASS_ENC)
             .apply()
+    }
+
+    fun saveGeminiApiKey(context: Context, rawKey: String) {
+        val clean = rawKey.trim()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (clean.isEmpty()) {
+            prefs.edit().remove(KEY_GEMINI_ENC).apply()
+            return
+        }
+        prefs.edit().putString(KEY_GEMINI_ENC, encrypt(clean)).apply()
+    }
+
+    fun getGeminiApiKey(context: Context): String? {
+        val enc = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_GEMINI_ENC, null)
+            .orEmpty()
+        if (enc.isEmpty()) return null
+        return runCatching { decrypt(enc) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     private fun getOrCreateKey(): SecretKey {

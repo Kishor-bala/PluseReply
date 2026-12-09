@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">PulseReply</string>
     <string name="listener_service_label">PulseReply Auto-Responder</string>
+    <string name="accessibility_service_label">PulseReply UI Automation</string>
+    <string name="accessibility_service_desc">Enables hands-free UI inspection, tapping, scrolling, text input, and verified AI assistant workflows on unlocked screens.</string>
     <string name="tile_label">PulseReply</string>
 </resources>

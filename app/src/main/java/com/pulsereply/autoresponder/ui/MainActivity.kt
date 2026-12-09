@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -23,20 +24,27 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.pulsereply.autoresponder.automation.AutomationCommand
+import com.pulsereply.autoresponder.automation.SafeWorkflowExecutor
 import com.pulsereply.autoresponder.data.AppRepository
 import com.pulsereply.autoresponder.service.AutoReplyListenerService
+import com.pulsereply.autoresponder.service.PulseAccessibilityService
 import com.pulsereply.autoresponder.voice.TtsManager
 import com.pulsereply.autoresponder.voice.VoiceActionDispatcher
 import com.pulsereply.autoresponder.voice.VoiceCommandOutcome
+import com.pulsereply.autoresponder.voice.WakeWordSession
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 class MainActivity : AppCompatActivity() {
 
     private enum class Tab(val label: String) {
         HOME("Home"),
         RULES("Rules"),
-        AUTOMATE("Voice & Apps"),
+        AUTOMATE("Automate"),
+        LAB("AI Lab"),
         LOGS("Logs")
     }
 
@@ -47,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dashboardPage: DashboardPage
     private lateinit var rulesPage: RulesPage
     private lateinit var automatePage: AutomatePage
+    private lateinit var automationLabPage: AutomationLabPage
     private lateinit var logsPage: LogsPage
     private val tabButtons = HashMap<Tab, TextView>()
 
@@ -76,11 +85,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            val outcome = VoiceActionDispatcher.handleTranscript(this@MainActivity, spoken)
+            val outcome = VoiceActionDispatcher.handleTranscript(this@MainActivity, spoken) { cmd ->
+                confirmSensitiveVoiceAction(cmd)
+            }
             val statusText = when (outcome) {
                 is VoiceCommandOutcome.OpenedApp -> "Launched ${outcome.appName}"
                 is VoiceCommandOutcome.ToggledResponder ->
                     if (outcome.enabled) "Auto-Responder Active" else "Auto-Responder Paused"
+                is VoiceCommandOutcome.RanAutomation -> outcome.summary
                 is VoiceCommandOutcome.UpdatedQuickFallback -> "Quick reply updated"
                 is VoiceCommandOutcome.Unrecognized -> "Heard \"$spoken\" — no matching command or app"
             }
@@ -130,12 +142,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+        automationLabPage = AutomationLabPage(
+            context = this,
+            uiScope = lifecycleScope,
+            onSpeakAiCommand = { launchVoiceRecognizer(dictationCallback = null) },
+            onRequestMic = { permLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+        )
         logsPage = LogsPage(this)
 
         pageHost = FrameLayout(this).apply {
             addView(dashboardPage)
             addView(rulesPage)
             addView(automatePage)
+            addView(automationLabPage)
             addView(logsPage)
         }
         root.addView(pageHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -151,7 +170,7 @@ class MainActivity : AppCompatActivity() {
         Tab.entries.forEach { tab ->
             val btn = TextView(this).apply {
                 text = tab.label
-                textSize = 12.5f
+                textSize = 11.5f
                 gravity = Gravity.CENTER
                 minHeight = UiKit.dp(this@MainActivity, 44)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -205,29 +224,57 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (isFinishing) TtsManager.shutdown()
+        if (isFinishing) {
+            WakeWordSession.stop()
+            TtsManager.shutdown()
+        }
     }
 
     private fun observeState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(
-                    AppRepository.settingsFlow,
-                    AppRepository.rulesFlow,
-                    AppRepository.logsFlow,
-                    AppRepository.shortcutsFlow,
-                    AutoReplyListenerService.connectedFlow
-                ) { settings, rules, logs, shortcuts, _ ->
-                    Quad(settings, rules, logs, shortcuts)
-                }.collect { (settings, rules, logs, shortcuts) ->
-                    dashboardPage.render(settings, rules.count { it.enabled }, logs)
-                    rulesPage.render(rules)
-                    automatePage.render(settings, shortcuts)
-                    logsPage.render(logs)
+                launch {
+                    combine(
+                        AppRepository.settingsFlow,
+                        AppRepository.rulesFlow,
+                        AppRepository.logsFlow,
+                        AppRepository.shortcutsFlow,
+                        AutoReplyListenerService.connectedFlow
+                    ) { settings, rules, logs, shortcuts, _ ->
+                        Quad(settings, rules, logs, shortcuts)
+                    }.collect { (settings, rules, logs, shortcuts) ->
+                        dashboardPage.render(settings, rules.count { it.enabled }, logs)
+                        rulesPage.render(rules)
+                        automatePage.render(settings, shortcuts)
+                        logsPage.render(logs)
+                    }
+                }
+                launch {
+                    combine(
+                        AppRepository.settingsFlow,
+                        PulseAccessibilityService.connectedFlow,
+                        WakeWordSession.statusFlow,
+                        SafeWorkflowExecutor.logsFlow
+                    ) { settings, accConnected, wakeStatus, execLogs ->
+                        Quad(settings, accConnected, wakeStatus, execLogs)
+                    }.collect { (settings, accConnected, wakeStatus, execLogs) ->
+                        automationLabPage.render(settings, accConnected, wakeStatus, execLogs)
+                    }
                 }
             }
         }
     }
+
+    private suspend fun confirmSensitiveVoiceAction(cmd: AutomationCommand): Boolean =
+        suspendCancellableCoroutine { cont ->
+            AlertDialog.Builder(this)
+                .setTitle("Confirm Voice Automation")
+                .setMessage("${cmd.reason.ifEmpty { "Confirm sensitive action:" }}\n\n${cmd.toSummary()}")
+                .setPositiveButton("Allow") { _, _ -> if (cont.isActive) cont.resume(true) }
+                .setNegativeButton("Cancel") { _, _ -> if (cont.isActive) cont.resume(false) }
+                .setOnCancelListener { if (cont.isActive) cont.resume(false) }
+                .show()
+        }
 
     private fun refreshAllNow() {
         val snap = AppRepository.snapshot
@@ -235,6 +282,12 @@ class MainActivity : AppCompatActivity() {
             snap.settings,
             snap.compiledRules.count { it.rule.enabled },
             AppRepository.logsFlow.value
+        )
+        automationLabPage.render(
+            snap.settings,
+            PulseAccessibilityService.instance != null,
+            WakeWordSession.statusFlow.value,
+            SafeWorkflowExecutor.logsFlow.value
         )
     }
 
@@ -244,6 +297,7 @@ class MainActivity : AppCompatActivity() {
             Tab.HOME to dashboardPage,
             Tab.RULES to rulesPage,
             Tab.AUTOMATE to automatePage,
+            Tab.LAB to automationLabPage,
             Tab.LOGS to logsPage
         )
         map.forEach { (t, view) ->

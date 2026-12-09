@@ -83,6 +83,8 @@ data class AppSettings(
     val logSkippedEvents: Boolean = true,
     val gmailSmtpEnabled: Boolean = true,
     val gmailSkipAutomated: Boolean = true,
+    val wakePhrase: String = "hey pulse",
+    val wakeListeningEnabled: Boolean = false,
     val ownDisplayNames: Set<String> = setOf("you", "me")
 )
 
