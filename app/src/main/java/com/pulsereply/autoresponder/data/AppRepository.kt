@@ -281,7 +281,10 @@ object AppRepository {
             put("quietEndMinutes", s.quietEndMinutes)
             put("bluetoothDrivingMode", s.bluetoothDrivingMode)
             put("ttsReadIncoming", s.ttsReadIncoming)
-            put("gmailOpenFallback", s.gmailOpenFallback)
+            put("keepAliveForeground", s.keepAliveForeground)
+            put("logSkippedEvents", s.logSkippedEvents)
+            put("gmailSmtpEnabled", s.gmailSmtpEnabled)
+            put("gmailSkipAutomated", s.gmailSkipAutomated)
             put("ownDisplayNames", JSONArray(s.ownDisplayNames.toList()))
         }
 
@@ -323,6 +326,7 @@ object AppRepository {
                     put("replyText", l.replyText ?: JSONObject.NULL)
                     put("status", l.status.name)
                     put("latencyMs", l.latencyMs)
+                    put("diagnosticNote", l.diagnosticNote ?: JSONObject.NULL)
                 })
             }
         }
@@ -364,7 +368,10 @@ object AppRepository {
             quietEndMinutes = obj.optInt("quietEndMinutes", 7 * 60),
             bluetoothDrivingMode = obj.optBoolean("bluetoothDrivingMode", false),
             ttsReadIncoming = obj.optBoolean("ttsReadIncoming", false),
-            gmailOpenFallback = obj.optBoolean("gmailOpenFallback", false),
+            keepAliveForeground = obj.optBoolean("keepAliveForeground", true),
+            logSkippedEvents = obj.optBoolean("logSkippedEvents", true),
+            gmailSmtpEnabled = obj.optBoolean("gmailSmtpEnabled", true),
+            gmailSkipAutomated = obj.optBoolean("gmailSkipAutomated", true),
             ownDisplayNames = obj.optJSONArray("ownDisplayNames").toStringSet()
                 .ifEmpty { setOf("you", "me") }
         )
@@ -421,7 +428,8 @@ object AppRepository {
                         replyText = o.optString("replyText").takeIf { it.isNotEmpty() && it != "null" },
                         status = runCatching { ReplyStatus.valueOf(o.optString("status")) }
                             .getOrDefault(ReplyStatus.SENT),
-                        latencyMs = o.optLong("latencyMs", 0L)
+                        latencyMs = o.optLong("latencyMs", 0L),
+                        diagnosticNote = o.optString("diagnosticNote").takeIf { it.isNotEmpty() && it != "null" }
                     )
                 )
             }

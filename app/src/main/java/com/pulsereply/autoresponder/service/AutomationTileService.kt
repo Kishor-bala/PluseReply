@@ -10,12 +10,14 @@ class AutomationTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         AppRepository.init(applicationContext)
+        AutoReplyListenerService.ensureReboundIfGranted(applicationContext)
         syncTile()
     }
 
     override fun onClick() {
         super.onClick()
         AppRepository.init(applicationContext)
+        AutoReplyListenerService.ensureReboundIfGranted(applicationContext)
         AppRepository.toggleMaster()
         syncTile()
     }

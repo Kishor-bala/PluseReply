@@ -79,7 +79,10 @@ data class AppSettings(
     val quietEndMinutes: Int = 7 * 60,
     val bluetoothDrivingMode: Boolean = false,
     val ttsReadIncoming: Boolean = false,
-    val gmailOpenFallback: Boolean = false,
+    val keepAliveForeground: Boolean = true,
+    val logSkippedEvents: Boolean = true,
+    val gmailSmtpEnabled: Boolean = true,
+    val gmailSkipAutomated: Boolean = true,
     val ownDisplayNames: Set<String> = setOf("you", "me")
 )
 
@@ -88,6 +91,7 @@ enum class ReplyStatus(val label: String) {
     SIMULATED("Simulated"),
     SKIPPED_COOLDOWN("Cooldown"),
     SKIPPED_FILTER("Filtered"),
+    SKIPPED_AMBIGUOUS("Bot / Ambiguous"),
     NO_MATCH("No Match"),
     NO_REMOTE_INPUT("No Inline Reply"),
     FAILED("Failed")
@@ -105,7 +109,8 @@ data class ReplyLogEntry(
     val matchedRuleName: String?,
     val replyText: String?,
     val status: ReplyStatus,
-    val latencyMs: Long
+    val latencyMs: Long,
+    val diagnosticNote: String? = null
 )
 
 enum class VoiceActionType(val label: String) {

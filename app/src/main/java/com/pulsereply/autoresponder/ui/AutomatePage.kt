@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.text.InputType
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -15,6 +16,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.pulsereply.autoresponder.data.AppRepository
+import com.pulsereply.autoresponder.data.SecureVault
+import com.pulsereply.autoresponder.email.GmailTransport
 import com.pulsereply.autoresponder.engine.AppLauncher
 import com.pulsereply.autoresponder.model.AppSettings
 import com.pulsereply.autoresponder.model.LaunchableApp
@@ -38,6 +41,11 @@ class AutomatePage(
     private val btSwitch: MaterialSwitch
     private val ttsSwitch: MaterialSwitch
     private val quietSwitch: MaterialSwitch
+    private val keepAliveSwitch: MaterialSwitch
+    private val logSkipsSwitch: MaterialSwitch
+    private val gmailSmtpSwitch: MaterialSwitch
+    private val gmailBotSwitch: MaterialSwitch
+    private val gmailStatusPill: TextView
     private val cooldownTv: TextView
 
     init {
@@ -120,6 +128,12 @@ class AutomatePage(
         quietSwitch = addToggleRow(advCol, "Quiet Hours (23:00 – 07:00)", "Automatically pause replies overnight") { checked ->
             AppRepository.updateSettings { it.copy(quietHoursEnabled = checked) }
         }
+        keepAliveSwitch = addToggleRow(advCol, "Keep-Alive Foreground Service", "Silent notification prevents Vivo/Android from killing the listener") { checked ->
+            AppRepository.updateSettings { it.copy(keepAliveForeground = checked) }
+        }
+        logSkipsSwitch = addToggleRow(advCol, "Diagnostic Skip Logging", "Record in Logs when a rule misses, cools down, or gets filtered") { checked ->
+            AppRepository.updateSettings { it.copy(logSkippedEvents = checked) }
+        }
 
         val cdRow = UiKit.row(context).apply { setPadding(0, UiKit.dp(context, 10), 0, UiKit.dp(context, 4)) }
         cooldownTv = UiKit.body(context, "Global chat cooldown: 15s", UiKit.TEXT_PRIMARY, 14f).apply {
@@ -139,6 +153,39 @@ class AutomatePage(
 
         advCard.addView(advCol)
         rootCol.addView(advCard)
+
+        // Gmail SMTP Auto-Reply Card (Encrypted On-Device Vault)
+        val gmHeader = UiKit.row(context)
+        gmHeader.addView(UiKit.sectionLabel(context, "Gmail SMTP Auto-Reply"))
+        gmHeader.addView(UiKit.flexSpacer(context))
+        gmailStatusPill = UiKit.pillBadge(context, "Not Set", UiKit.ACCENT_WARN_DIM, UiKit.ACCENT_WARN)
+        gmHeader.addView(gmailStatusPill)
+        rootCol.addView(gmHeader)
+
+        val gmCard = UiKit.card(context)
+        val gmCol = UiKit.column(context, padH = 16, padV = 12)
+        gmCol.addView(
+            UiKit.body(
+                context,
+                "Matches incoming Gmail notifications against IMAP PEEK headers (sender + subject) and sends threaded SMTP replies.",
+                UiKit.TEXT_SECONDARY,
+                12.5f
+            )
+        )
+        gmCol.addView(UiKit.spacer(context, heightDp = 6))
+        gmailSmtpSwitch = addToggleRow(gmCol, "Enable Gmail SMTP Reply", "Used automatically when Gmail has no inline notification reply") { checked ->
+            AppRepository.updateSettings { it.copy(gmailSmtpEnabled = checked) }
+        }
+        gmailBotSwitch = addToggleRow(gmCol, "Skip No-Reply & Bots", "Ignores noreply@, notifications@, and newsletters") { checked ->
+            AppRepository.updateSettings { it.copy(gmailSkipAutomated = checked) }
+        }
+        gmCol.addView(UiKit.spacer(context, heightDp = 6))
+        val gmBtn = UiKit.tonalButton(context, "Configure & Test Gmail SMTP").apply {
+            setOnClickListener { openGmailConfigDialog() }
+        }
+        gmCol.addView(gmBtn)
+        gmCard.addView(gmCol)
+        rootCol.addView(gmCard)
         rootCol.addView(UiKit.spacer(context, heightDp = 80))
     }
 
@@ -172,7 +219,22 @@ class AutomatePage(
         if (btSwitch.isChecked != settings.bluetoothDrivingMode) btSwitch.isChecked = settings.bluetoothDrivingMode
         if (ttsSwitch.isChecked != settings.ttsReadIncoming) ttsSwitch.isChecked = settings.ttsReadIncoming
         if (quietSwitch.isChecked != settings.quietHoursEnabled) quietSwitch.isChecked = settings.quietHoursEnabled
+        if (keepAliveSwitch.isChecked != settings.keepAliveForeground) keepAliveSwitch.isChecked = settings.keepAliveForeground
+        if (logSkipsSwitch.isChecked != settings.logSkippedEvents) logSkipsSwitch.isChecked = settings.logSkippedEvents
+        if (gmailSmtpSwitch.isChecked != settings.gmailSmtpEnabled) gmailSmtpSwitch.isChecked = settings.gmailSmtpEnabled
+        if (gmailBotSwitch.isChecked != settings.gmailSkipAutomated) gmailBotSwitch.isChecked = settings.gmailSkipAutomated
         cooldownTv.text = "Global chat cooldown: ${settings.globalCooldownSeconds}s"
+
+        val creds = SecureVault.getGmailCredentials(context)
+        if (creds != null) {
+            gmailStatusPill.text = creds.email
+            gmailStatusPill.setTextColor(UiKit.ACCENT_ACTIVE)
+            gmailStatusPill.background = UiKit.roundedSurface(UiKit.ACCENT_ACTIVE_DIM, 99, context)
+        } else {
+            gmailStatusPill.text = "Not Set"
+            gmailStatusPill.setTextColor(UiKit.ACCENT_WARN)
+            gmailStatusPill.background = UiKit.roundedSurface(UiKit.ACCENT_WARN_DIM, 99, context)
+        }
 
         shortcutsCol.removeAllViews()
         if (shortcuts.isEmpty()) {
@@ -233,5 +295,73 @@ class AutomatePage(
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+    }
+
+    private fun openGmailConfigDialog() {
+        val existing = SecureVault.getGmailCredentials(context)
+        val box = UiKit.column(context, padH = 20, padV = 14)
+
+        val emailEt = EditText(context).apply {
+            hint = "Gmail address (e.g. you@gmail.com)"
+            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText(existing?.email.orEmpty())
+        }
+        val passEt = EditText(context).apply {
+            hint = "16-char Google App Password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(existing?.appPassword.orEmpty())
+        }
+        val testStatus = UiKit.body(
+            context,
+            "Stored locally with AndroidKeyStore AES-GCM encryption.",
+            UiKit.TEXT_MUTED,
+            12f
+        )
+        val testBtn = UiKit.outlineButton(context, "Test IMAP + SMTP Connection")
+
+        box.addView(emailEt)
+        box.addView(UiKit.spacer(context, heightDp = 8))
+        box.addView(passEt)
+        box.addView(UiKit.spacer(context, heightDp = 10))
+        box.addView(testBtn)
+        box.addView(UiKit.spacer(context, heightDp = 8))
+        box.addView(testStatus)
+
+        testBtn.setOnClickListener {
+            val email = emailEt.text?.toString().orEmpty()
+            val pass = passEt.text?.toString().orEmpty()
+            testBtn.isEnabled = false
+            testStatus.setTextColor(UiKit.ACCENT_INFO)
+            testStatus.text = "Testing IMAP & SMTP..."
+            uiScope.launch(Dispatchers.Main) {
+                val res = GmailTransport.testConnection(email, pass)
+                testBtn.isEnabled = true
+                if (res.isSuccess) {
+                    testStatus.setTextColor(UiKit.ACCENT_ACTIVE)
+                    testStatus.text = res.getOrNull() ?: "Verified!"
+                } else {
+                    testStatus.setTextColor(UiKit.ACCENT_ERR)
+                    testStatus.text = res.exceptionOrNull()?.message ?: "Connection failed"
+                }
+            }
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle("Gmail SMTP Credentials")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                SecureVault.saveGmailCredentials(
+                    context,
+                    emailEt.text?.toString().orEmpty(),
+                    passEt.text?.toString().orEmpty()
+                )
+                render(AppRepository.snapshot.settings, AppRepository.shortcutsFlow.value)
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                SecureVault.clearGmailCredentials(context)
+                render(AppRepository.snapshot.settings, AppRepository.shortcutsFlow.value)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 }

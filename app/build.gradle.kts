@@ -11,8 +11,8 @@ android {
         applicationId = "com.pulsereply.autoresponder"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.0"
+        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("appVersionName") as? String) ?: "1.1.0"
     }
 
     buildTypes {

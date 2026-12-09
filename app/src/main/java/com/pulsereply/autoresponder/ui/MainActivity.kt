@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.pulsereply.autoresponder.data.AppRepository
+import com.pulsereply.autoresponder.service.AutoReplyListenerService
 import com.pulsereply.autoresponder.voice.TtsManager
 import com.pulsereply.autoresponder.voice.VoiceActionDispatcher
 import com.pulsereply.autoresponder.voice.VoiceCommandOutcome
@@ -198,6 +199,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AutoReplyListenerService.ensureReboundIfGranted(this)
         refreshAllNow()
     }
 
@@ -213,8 +215,9 @@ class MainActivity : AppCompatActivity() {
                     AppRepository.settingsFlow,
                     AppRepository.rulesFlow,
                     AppRepository.logsFlow,
-                    AppRepository.shortcutsFlow
-                ) { settings, rules, logs, shortcuts ->
+                    AppRepository.shortcutsFlow,
+                    AutoReplyListenerService.connectedFlow
+                ) { settings, rules, logs, shortcuts, _ ->
                     Quad(settings, rules, logs, shortcuts)
                 }.collect { (settings, rules, logs, shortcuts) ->
                     dashboardPage.render(settings, rules.count { it.enabled }, logs)

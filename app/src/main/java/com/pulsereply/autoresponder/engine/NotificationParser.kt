@@ -5,10 +5,17 @@ import android.app.RemoteInput
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 
-data class ReplyCapability(
-    val action: Notification.Action,
-    val remoteInputs: Array<RemoteInput>
-)
+sealed class ReplyCapability {
+    data class Framework(
+        val action: Notification.Action,
+        val remoteInputs: Array<RemoteInput>
+    ) : ReplyCapability()
+
+    data class Compat(
+        val action: NotificationCompat.Action,
+        val remoteInputs: Array<androidx.core.app.RemoteInput>
+    ) : ReplyCapability()
+}
 
 data class ParsedMessage(
     val packageName: String,
@@ -17,8 +24,10 @@ data class ParsedMessage(
     val chatKey: String,
     val isGroup: Boolean,
     val text: String,
+    val subText: String,
     val timestampMs: Long,
-    val replyCapability: ReplyCapability?
+    val replyCapability: ReplyCapability?,
+    val availableActionTitles: List<String>
 )
 
 object NotificationParser {
@@ -37,7 +46,6 @@ object NotificationParser {
         val notification = sbn.notification ?: return null
         val flags = notification.flags
 
-        // Skip ongoing status notifications and grouped summary headers
         if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
 
@@ -45,6 +53,7 @@ object NotificationParser {
         val isGroup = extras.getBoolean(NotificationCompat.EXTRA_IS_GROUP_CONVERSATION, false)
         val conversationTitle = extras.getCharSequence(NotificationCompat.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val extraTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
 
         val messagingStyle = runCatching {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
@@ -67,20 +76,17 @@ object NotificationParser {
         }
 
         if (text.isEmpty()) {
-            text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
-                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
-                ?: ""
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
+            val plainText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+            text = bigText?.takeIf { it.isNotEmpty() } ?: plainText.orEmpty()
         }
 
         if (text.isEmpty() || sender.isEmpty()) return null
-
-        // Skip own echoed sender names ("You", "Me")
         if (ownNames.contains(sender.lowercase())) return null
 
         val lowerText = text.lowercase()
         if (noisePrefixes.any { lowerText.startsWith(it) }) return null
 
-        // WhatsApp sometimes embeds "Sender: message" in fallback title/text
         val chatName = if (isGroup && !conversationTitle.isNullOrEmpty()) {
             conversationTitle
         } else {
@@ -88,7 +94,7 @@ object NotificationParser {
         }
 
         val chatKey = (sbn.groupKey ?: "${sbn.packageName}:$chatName").lowercase()
-        val replyCap = findReplyCapability(notification)
+        val (replyCap, actionTitles) = findReplyCapability(notification)
 
         return ParsedMessage(
             packageName = sbn.packageName,
@@ -97,21 +103,38 @@ object NotificationParser {
             chatKey = chatKey,
             isGroup = isGroup,
             text = text,
+            subText = subText,
             timestampMs = timestamp,
-            replyCapability = replyCap
+            replyCapability = replyCap,
+            availableActionTitles = actionTitles
         )
     }
 
-    private fun findReplyCapability(notification: Notification): ReplyCapability? {
+    private fun findReplyCapability(notification: Notification): Pair<ReplyCapability?, List<String>> {
+        val titles = ArrayList<String>()
+
         val actions = notification.actions
         if (actions != null) {
             for (action in actions) {
+                action.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { titles.add(it) }
                 val remotes = action.remoteInputs
                 if (remotes != null && remotes.isNotEmpty()) {
-                    return ReplyCapability(action, remotes)
+                    return ReplyCapability.Framework(action, remotes) to titles
                 }
             }
         }
-        return null
+
+        val wearActions = NotificationCompat.WearableExtender(notification).actions
+        for (wearAction in wearActions) {
+            wearAction.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                titles.add("Wear:$it")
+            }
+            val remotes = wearAction.remoteInputs
+            if (remotes != null && remotes.isNotEmpty() && wearAction.actionIntent != null) {
+                return ReplyCapability.Compat(wearAction, remotes) to titles
+            }
+        }
+
+        return null to titles
     }
 }

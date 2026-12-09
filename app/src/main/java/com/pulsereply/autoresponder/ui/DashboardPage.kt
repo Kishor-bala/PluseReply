@@ -158,7 +158,8 @@ class DashboardPage(
 
     fun render(settings: AppSettings, activeRulesCount: Int, logs: List<ReplyLogEntry>) {
         val hasListener = AutoReplyListenerService.isNotificationAccessGranted(context)
-        val isArmed = settings.masterEnabled && hasListener
+        val isBound = AutoReplyListenerService.isConnected
+        val isArmed = settings.masterEnabled && hasListener && isBound
 
         if (masterSwitch.isChecked != settings.masterEnabled) {
             masterSwitch.isChecked = settings.masterEnabled
@@ -172,13 +173,20 @@ class DashboardPage(
                 statusHeadline.text = "Notification Access Off"
                 statusSub.text = "Enable PulseReply in Notification Access below so WhatsApp, Instagram, and Gmail notifications can be read."
             }
+            !isBound -> {
+                statusPill.text = "DISCONNECTED"
+                statusPill.setTextColor(UiKit.ACCENT_WARN)
+                statusPill.background = UiKit.roundedSurface(UiKit.ACCENT_WARN_DIM, 99, context)
+                statusHeadline.text = "Listener Disconnected by OS"
+                statusSub.text = "Permission is granted, but Android unbound the background service. Tap Rebind below or toggle Notification Access off/on."
+            }
             isArmed -> {
                 statusPill.text = "ACTIVE"
                 statusPill.setTextColor(UiKit.ACCENT_ACTIVE)
                 statusPill.background = UiKit.roundedSurface(UiKit.ACCENT_ACTIVE_DIM, 99, context)
                 statusHeadline.text = "Auto-Responder Live"
                 val btNote = if (settings.bluetoothDrivingMode) " (Bluetooth Driving Mode)" else ""
-                statusSub.text = "Listening across ${settings.enabledPackages.size} apps$btNote."
+                statusSub.text = "Service bound & listening across ${settings.enabledPackages.size} apps$btNote."
             }
             else -> {
                 statusPill.text = "PAUSED"
@@ -202,10 +210,10 @@ class DashboardPage(
             if (chip.isChecked != shouldCheck) chip.isChecked = shouldCheck
         }
 
-        refreshChecklist(hasListener)
+        refreshChecklist(hasListener, isBound)
     }
 
-    private fun refreshChecklist(hasListener: Boolean) {
+    private fun refreshChecklist(hasListener: Boolean, isBound: Boolean) {
         checklistCol.removeAllViews()
         val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
@@ -220,6 +228,18 @@ class DashboardPage(
             actionLabel = if (hasListener) "Ready" else "Grant"
         ) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        if (hasListener && !isBound) {
+            addCheckRow(
+                title = "Live Service Binding",
+                subtitle = "OS suspended listener — tap to rebind or toggle access",
+                granted = false,
+                actionLabel = "Rebind"
+            ) {
+                AutoReplyListenerService.ensureReboundIfGranted(context)
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
         }
 
         addCheckRow(

@@ -218,7 +218,9 @@ class LogsPage(context: Context) : LinearLayout(context) {
             val (bg, fg) = when (item.status) {
                 ReplyStatus.SENT -> UiKit.ACCENT_ACTIVE_DIM to UiKit.ACCENT_ACTIVE
                 ReplyStatus.SIMULATED -> UiKit.ACCENT_INFO_DIM to UiKit.ACCENT_INFO
-                ReplyStatus.NO_REMOTE_INPUT, ReplyStatus.SKIPPED_COOLDOWN -> UiKit.ACCENT_WARN_DIM to UiKit.ACCENT_WARN
+                ReplyStatus.NO_REMOTE_INPUT,
+                ReplyStatus.SKIPPED_COOLDOWN,
+                ReplyStatus.SKIPPED_AMBIGUOUS -> UiKit.ACCENT_WARN_DIM to UiKit.ACCENT_WARN
                 else -> UiKit.SURFACE_ELEVATED to UiKit.TEXT_SECONDARY
             }
             holder.statusBadge.background = UiKit.roundedSurface(bg, 99, ctx)
@@ -226,7 +228,8 @@ class LogsPage(context: Context) : LinearLayout(context) {
             holder.incoming.text = "In: ${item.incomingText}"
             holder.reply.text = item.replyText?.let { "Out: $it" } ?: "Out: (none)"
             val ruleLabel = item.matchedRuleName ?: "No rule"
-            holder.footer.text = "$ruleLabel · ${timeFmt.format(Date(item.timestampMs))} · ${item.latencyMs}ms"
+            val noteSuffix = item.diagnosticNote?.let { " · $it" }.orEmpty()
+            holder.footer.text = "$ruleLabel · ${timeFmt.format(Date(item.timestampMs))} · ${item.latencyMs}ms$noteSuffix"
         }
     }
 }
